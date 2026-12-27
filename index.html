@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src https://api.github.com">
+<title>Gerador de keys STAR</title>
+<style>
+[hidden]{display:none!important}
+/* coluna única, pensada para celular */
+:root{--bg:#080c08;--panel:#131c13;--fg:#f1f7f1;--mute:#9db09d;--accent:#23ff7d;--line:#235035;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding-block:24px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:14px}
+h1{margin:0;color:var(--accent);font-size:24px}
+p{margin:0;color:var(--mute)}
+label{font-weight:600}
+select,button,textarea,input,.abrir{font:inherit;width:100%;box-sizing:border-box;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:var(--fg);padding:12px}
+button.forte{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:700}
+textarea{font-family:ui-monospace,monospace;font-size:14px;resize:none;word-break:break-all}
+.abrir{display:block;text-align:center;text-decoration:none;color:var(--accent)}
+section{display:flex;flex-direction:column;gap:8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body>
+<main>
+<h1>Gerador de keys STAR</h1>
+<section id="config">
+<label for="token">Token do GitHub</label>
+<input id="token" type="password" autocomplete="off" placeholder="github_pat_...">
+<button id="guardar">Guardar neste navegador</button>
+</section>
+<label for="dur">Duração</label>
+<select id="dur">
+<option value="10800000">3 horas</option>
+<option value="21600000">6 horas</option>
+<option value="43200000">12 horas</option>
+<option value="86400000">1 dia</option>
+<option value="604800000">7 dias</option>
+<option value="-1">Sem expiração (VIP)</option>
+</select>
+<button class="forte" id="gerar">Gerar e salvar</button>
+<section id="saida" hidden>
+<label for="key">Key salva</label>
+<textarea id="key" rows="2" readonly></textarea>
+<button id="copiar">Copiar key</button>
+</section>
+<p id="msg" role="status"></p>
+<button id="sair">Apagar token deste navegador</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const URL_API="https://api.github.com/repos/kyllerrzin/Keys/contents/keys.txt";
+const A="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+let token="";
+try{token=localStorage.getItem("gh_token")||""}catch(e){}
+const tela=()=>{$("config").hidden=!!token;$("sair").hidden=!token};
+const msg=t=>$("msg").textContent=t;
+tela();
+$("guardar").onclick=()=>{
+  token=$("token").value.trim();
+  if(!token)return msg("Cole o token primeiro.");
+  try{localStorage.setItem("gh_token",token)}catch(e){}
+  $("token").value="";tela();msg("Token guardado.");
+};
+$("sair").onclick=()=>{token="";try{localStorage.removeItem("gh_token")}catch(e){}tela();msg("Token apagado.")};
+async function api(opcoes){
+  const r=await fetch(URL_API,{cache:"no-store",...opcoes,headers:{Authorization:"Bearer "+token,Accept:"application/vnd.github+json"}});
+  if(!r.ok){const e=new Error();e.status=r.status;throw e}
+  return r.json();
+}
+async function salvar(linha){
+  const atual=await api();
+  const texto=atob(atual.content.replace(/\n/g,"")).trimEnd();
+  await api({method:"PUT",body:JSON.stringify({message:"Nova key",sha:atual.sha,content:btoa((texto?texto+"\n":"")+linha+"\n")})});
+}
+$("gerar").onclick=async()=>{
+  if(!token)return msg("Guarde o token antes de gerar.");
+  $("gerar").disabled=true;$("saida").hidden=true;msg("Salvando...");
+  try{
+    const r=crypto.getRandomValues(new Uint8Array(16));
+    const k="STAR-"+Array.from(r,b=>A[b%32]).join("").match(/.{4}/g).join("-");
+    const h=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(k));
+    await salvar(Array.from(new Uint8Array(h),b=>b.toString(16).padStart(2,"0")).join("")+","+$("dur").value);
+    $("key").value=k;$("saida").hidden=false;$("copiar").textContent="Copiar key";
+    msg("Salva no keys.txt. Pode levar alguns minutos para funcionar no app.");
+  }catch(e){
+    msg(e.status===401?"Token inválido ou vencido. Apague e cole outro."
+      :e.status===403||e.status===404?"O token não tem permissão para o repositório Keys (Contents: Read and write)."
+      :e.status===409?"A lista mudou agora há pouco. Toque em Gerar de novo."
+      :"Não foi possível salvar. Confira a internet e tente de novo.");
+  }
+  $("gerar").disabled=false;
+};
+$("copiar").onclick=()=>{
+  const manual=()=>{$("key").select();$("copiar").textContent="Selecionada: copie pelo menu"};
+  navigator.clipboard?navigator.clipboard.writeText($("key").value).then(()=>$("copiar").textContent="Copiada",manual):manual();
+};
+</script>
+</body>
+</html>
